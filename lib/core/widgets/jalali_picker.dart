@@ -1,7 +1,5 @@
 import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
-
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../utils/jalali.dart';
@@ -10,8 +8,10 @@ import 'common.dart';
 DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
 
 /// انتخاب‌گر تاریخ شمسی؛ DateTime میلادی (فقط تاریخ) را برمی‌گرداند.
-Future<DateTime?> showJalaliDatePicker(BuildContext context, {DateTime? initial, DateTime? first, DateTime? last}) =>
-    showDialog<DateTime>(context: context, builder: (_) => _JalaliPickerDialog(initial: _day(initial ?? DateTime.now()), first: first, last: last));
+Future<DateTime?> showJalaliDatePicker(BuildContext context, {DateTime? initial, DateTime? first, DateTime? last}) => showDialog<DateTime>(
+  context: context,
+  builder: (_) => _JalaliPickerDialog(initial: _day(initial ?? DateTime.now()), first: first, last: last),
+);
 
 class _JalaliPickerDialog extends StatefulWidget {
   final DateTime initial;
@@ -46,7 +46,10 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
   }
 
   Future<void> _chooseYear(List<int> years) async {
-    final y = await showDialog<int>(context: context, builder: (_) => _YearDialog(years: years, current: year));
+    final y = await showDialog<int>(
+      context: context,
+      builder: (_) => _YearDialog(years: years, current: year),
+    );
     if (y != null) setState(() => year = y);
   }
 
@@ -65,7 +68,7 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
     final len = jalaliMonthLength(year, month);
     final weeks = ((offset + len) / 7).ceil();
     final nowYear = Jalali.now().year;
-    final years = [for (var y = nowYear - 40; y <= nowYear + 20; y++) y];
+    final years = [for (var y = nowYear - 10; y <= nowYear + 10; y++) y];
     if (!years.contains(year)) years.add(year);
     years.sort();
 
@@ -74,58 +77,74 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
         constraints: const BoxConstraints(maxWidth: 360),
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [
-              // در RTL آیکون chevron_left به‌صورت «›» (رو به راست) رسم می‌شود: ماه قبل سمت راست با فلش راست‌رو، ماه بعد سمت چپ با فلش چپ‌رو
-              IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left), tooltip: 'ماه قبل'),
-              Expanded(
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  DropdownButton<int>(
-                    value: month,
-                    underline: const SizedBox.shrink(),
-                    items: [for (var m = 1; m <= 12; m++) DropdownMenuItem(value: m, child: Text(Jalali.monthNames[m]))],
-                    onChanged: (v) => setState(() => month = v ?? month),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  // در RTL آیکون chevron_left به‌صورت «›» (رو به راست) رسم می‌شود: ماه قبل سمت راست با فلش راست‌رو، ماه بعد سمت چپ با فلش چپ‌رو
+                  IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left), tooltip: 'ماه قبل'),
+                  Expanded(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        DropdownButton<int>(
+                          value: month,
+                          underline: const SizedBox.shrink(),
+                          items: [for (var m = 1; m <= 12; m++) DropdownMenuItem(value: m, child: Text(Jalali.monthNames[m]))],
+                          onChanged: (v) => setState(() => month = v ?? month),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton.icon(
+                          onPressed: () => _chooseYear(years),
+                          icon: const Icon(Icons.arrow_drop_down),
+                          label: Text(faDigits(year), style: const TextStyle(fontSize: 15)),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  TextButton.icon(
-                    onPressed: () => _chooseYear(years),
-                    icon: const Icon(Icons.arrow_drop_down),
-                    label: Text(faDigits(year), style: const TextStyle(fontSize: 15)),
+                  IconButton(onPressed: () => _shift(1), icon: const Icon(Icons.chevron_right), tooltip: 'ماه بعد'),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  for (final w in ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'])
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          w,
+                          style: TextStyle(color: AppColors.muted(context), fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              for (var w = 0; w < weeks; w++) Row(children: [for (var c = 0; c < 7; c++) Expanded(child: _cell(context, cs, today, w * 7 + c - offset + 1, len))]),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      final t = today;
+                      final j = Jalali.fromDate(t);
+                      setState(() {
+                        selected = t;
+                        year = j.year;
+                        month = j.month;
+                      });
+                    },
+                    child: const Text('امروز'),
                   ),
-                ]),
+                  const Spacer(),
+                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('انصراف')),
+                  const SizedBox(width: 6),
+                  FilledButton(onPressed: _enabled(selected) ? () => Navigator.pop(context, selected) : null, child: const Text('تأیید')),
+                ],
               ),
-              IconButton(onPressed: () => _shift(1), icon: const Icon(Icons.chevron_right), tooltip: 'ماه بعد'),
-            ]),
-            const SizedBox(height: 6),
-            Row(children: [
-              for (final w in ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'])
-                Expanded(child: Center(child: Text(w, style: TextStyle(color: AppColors.muted(context), fontWeight: FontWeight.w600)))),
-            ]),
-            const SizedBox(height: 4),
-            for (var w = 0; w < weeks; w++)
-              Row(children: [
-                for (var c = 0; c < 7; c++) Expanded(child: _cell(context, cs, today, w * 7 + c - offset + 1, len)),
-              ]),
-            const SizedBox(height: 10),
-            Row(children: [
-              TextButton(
-                onPressed: () {
-                  final t = today;
-                  final j = Jalali.fromDate(t);
-                  setState(() {
-                    selected = t;
-                    year = j.year;
-                    month = j.month;
-                  });
-                },
-                child: const Text('امروز'),
-              ),
-              const Spacer(),
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('انصراف')),
-              const SizedBox(width: 6),
-              FilledButton(onPressed: _enabled(selected) ? () => Navigator.pop(context, selected) : null, child: const Text('تأیید')),
-            ]),
-          ]),
+            ],
+          ),
         ),
       ),
     );
@@ -193,24 +212,30 @@ class _YearDialogState extends State<_YearDialog> {
           controller: _c,
           thumbVisibility: true,
           scrollbarOrientation: ScrollbarOrientation.right,
-          child: ListView.builder(
-            controller: _c,
-            itemExtent: _item,
-            itemCount: widget.years.length,
-            itemBuilder: (context, i) {
-              final y = widget.years[i];
-              final sel = y == widget.current;
-              return InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => Navigator.pop(context, y),
-                child: Container(
-                  alignment: Alignment.center,
-                  margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                  decoration: BoxDecoration(color: sel ? cs.primaryContainer : null, borderRadius: BorderRadius.circular(10)),
-                  child: Text(faDigits(y), style: TextStyle(fontSize: 16, fontWeight: sel ? FontWeight.w700 : FontWeight.w400, color: sel ? cs.onPrimaryContainer : null)),
-                ),
-              );
-            },
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            child: ListView.builder(
+              controller: _c,
+              itemExtent: _item,
+              itemCount: widget.years.length,
+              itemBuilder: (context, i) {
+                final y = widget.years[i];
+                final sel = y == widget.current;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => Navigator.pop(context, y),
+                  child: Container(
+                    alignment: Alignment.center,
+                    margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                    decoration: BoxDecoration(color: sel ? cs.primaryContainer : null, borderRadius: BorderRadius.circular(10)),
+                    child: Text(
+                      faDigits(y),
+                      style: TextStyle(fontSize: 16, fontWeight: sel ? FontWeight.w700 : FontWeight.w400, color: sel ? cs.onPrimaryContainer : null),
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -231,21 +256,21 @@ class JalaliDateField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () async {
-          final d = await showJalaliDatePicker(context, initial: value, first: first, last: last);
-          if (d != null) onChanged(d);
-        },
-        child: InputDecorator(
-          decoration: deco(
-            label,
-            suffix: clearable && value != null
-                ? IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => onChanged(null), tooltip: 'پاک کردن')
-                : const Icon(Icons.calendar_month_outlined, size: 20),
-          ),
-          child: Text(value == null ? '—' : fmtJalali(isoDate(value!))),
-        ),
-      );
+    borderRadius: BorderRadius.circular(10),
+    onTap: () async {
+      final d = await showJalaliDatePicker(context, initial: value, first: first, last: last);
+      if (d != null) onChanged(d);
+    },
+    child: InputDecorator(
+      decoration: deco(
+        label,
+        suffix: clearable && value != null
+            ? IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => onChanged(null), tooltip: 'پاک کردن')
+            : const Icon(Icons.calendar_month_outlined, size: 20),
+      ),
+      child: Text(value == null ? '—' : fmtJalali(isoDate(value!))),
+    ),
+  );
 }
 
 /// دو فیلد «از تاریخ / تا تاریخ» + دکمه‌های بازه آماده
@@ -255,27 +280,40 @@ class DateRangeBar extends StatelessWidget {
   const DateRangeBar({super.key, required this.range, required this.onChanged});
 
   @override
-  Widget build(BuildContext context) => Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        SizedBox(
-          width: 170,
-          child: JalaliDateField(label: 'از تاریخ', value: range.from, onChanged: (d) {
+  Widget build(BuildContext context) => Wrap(
+    spacing: 10,
+    runSpacing: 8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      SizedBox(
+        width: 170,
+        child: JalaliDateField(
+          label: 'از تاریخ',
+          value: range.from,
+          onChanged: (d) {
             if (d == null) return;
             onChanged(DateRange(d, d.isAfter(range.to) ? d : range.to));
-          }),
+          },
         ),
-        SizedBox(
-          width: 170,
-          child: JalaliDateField(label: 'تا تاریخ', value: range.to, onChanged: (d) {
+      ),
+      SizedBox(
+        width: 170,
+        child: JalaliDateField(
+          label: 'تا تاریخ',
+          value: range.to,
+          onChanged: (d) {
             if (d == null) return;
             onChanged(DateRange(d.isBefore(range.from) ? d : range.from, d));
-          }),
+          },
         ),
-        _chip('امروز', () => onChanged(DateRange.today())),
-        _chip('این هفته', () => onChanged(DateRange.thisWeek())),
-        _chip('این ماه', () => onChanged(DateRange.thisJalaliMonth())),
-        _chip('۳۰ روز اخیر', () => onChanged(DateRange.lastDays(30))),
-        _chip('امسال', () => onChanged(DateRange.thisJalaliYear())),
-      ]);
+      ),
+      _chip('امروز', () => onChanged(DateRange.today())),
+      _chip('این هفته', () => onChanged(DateRange.thisWeek())),
+      _chip('این ماه', () => onChanged(DateRange.thisJalaliMonth())),
+      _chip('۳۰ روز اخیر', () => onChanged(DateRange.lastDays(30))),
+      _chip('امسال', () => onChanged(DateRange.thisJalaliYear())),
+    ],
+  );
 
   Widget _chip(String t, VoidCallback f) => ActionChip(label: Text(t), onPressed: f);
 }
