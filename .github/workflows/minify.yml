@@ -1,0 +1,67 @@
+# @format
+
+name: Minify code
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  minify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Minify CSS
+        run: |
+          npm install -g clean-css-cli
+          cleancss -O2 -o sib-backend/public/assets/style.css sib-backend/public/assets/style.css
+
+      - name: Minify PHP
+        run: |
+          for f in \
+            sib-backend/app/core.php \
+            sib-backend/app/services.php \
+            sib-backend/public/admin.php \
+            sib-backend/public/api.php \
+            sib-backend/public/index.php \
+            sib-backend/public/install.php \
+            sib-backend/tools/router.php
+          do
+            php .github/scripts/minify_php.php "$f" > /tmp/out.php
+            if php -l /tmp/out.php > /dev/null 2>&1; then
+              cp /tmp/out.php "$f"
+              echo "PHP ok: $f"
+            else
+              echo "::warning::syntax check failed, skipped: $f"
+            fi
+          done
+
+      - name: Minify Dart
+        run: |
+          find lib -type f -name '*.dart' \
+            ! -name 'app_version.dart' \
+            ! -name '*.g.dart' ! -name '*.freezed.dart' \
+            -print0 | xargs -0 -r python3 .github/scripts/minify_dart.py
+
+      - name: Push to minified branch
+        run: |
+          rm -rf .github
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B minified
+          git add -A
+          git commit -m "Minified build from ${GITHUB_SHA::7}" || echo "nothing to commit"
+          git push -f origin minified
