@@ -39,12 +39,7 @@ Future<void> main() async {
   };
 
   await windowManager.ensureInitialized();
-  const options = WindowOptions(
-    size: Size(1320, 820),
-    minimumSize: Size(1000, 660),
-    center: true,
-    title: kAppName,
-  );
+  const options = WindowOptions(size: Size(1320, 820), minimumSize: Size(1000, 660), center: true, title: kAppName);
   await windowManager.waitUntilReadyToShow(options, () async {
     await windowManager.show();
     await windowManager.focus();
