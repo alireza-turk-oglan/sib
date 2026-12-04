@@ -38,7 +38,7 @@ migrate_working_dir/
 /docs/
 /scripts/
 README1.md
-
+sib-backend/schema.sql
 
 # Symbolication related
 app.*.symbols
