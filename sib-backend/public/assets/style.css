@@ -391,12 +391,11 @@ tr:last-child td {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: var(--primary);
-  color: #fff;
+  background: var(--line);
+  color: var(--muted);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
   flex: none;
 }
 .usr-name {

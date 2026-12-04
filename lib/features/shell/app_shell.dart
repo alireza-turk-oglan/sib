@@ -49,16 +49,16 @@ class _AppShellState extends State<AppShell> {
   int index = 0;
 
   Widget _page(int i) => switch (i) {
-        0 => DashboardPage(onNavigate: (x) => setState(() => index = x)),
-        1 => const CustomersPage(),
-        2 => const ItemsPage(),
-        3 => const InvoicesPage(),
-        4 => const PaymentsPage(),
-        5 => const ClubPage(),
-        6 => const ReportsPage(),
-        7 => const BackupPage(),
-        _ => const SettingsPage(),
-      };
+    0 => DashboardPage(onNavigate: (x) => setState(() => index = x)),
+    1 => const CustomersPage(),
+    2 => const ItemsPage(),
+    3 => const InvoicesPage(),
+    4 => const PaymentsPage(),
+    5 => const ClubPage(),
+    6 => const ReportsPage(),
+    7 => const BackupPage(),
+    _ => const SettingsPage(),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -67,53 +67,62 @@ class _AppShellState extends State<AppShell> {
     final issues = app.services?.startupIssues ?? const <String>[];
     final soon = sub != null && sub.isActive && sub.daysLeft <= 7;
     return Scaffold(
-      body: Column(children: [
-        if (issues.isNotEmpty)
-          _Banner(
-            color: AppColors.negative(context),
-            icon: Icons.error_outline,
-            text: 'بررسی سلامت پایگاه داده مشکل پیدا کرد (${issues.first}). توصیه می‌شود از بخش «پشتیبان‌گیری» از آخرین نسخه سالم بازیابی کنید.',
-          ),
-        if (soon)
-          _Banner(
-            color: AppColors.warning(context),
-            icon: Icons.schedule,
-            text: 'اشتراک شما ${faDigits(sub.daysLeft)} روز دیگر به پایان می‌رسد.',
-            action: TextButton(onPressed: () => FileService.openUrl(AppConfig.sitePage('buy').toString()), child: const Text('تمدید اشتراک')),
-          ),
-        Expanded(
-          child: LayoutBuilder(builder: (context, box) {
-            final wide = box.maxWidth >= 1180;
-            return Row(children: [
-              NavigationRail(
-                extended: wide,
-                minExtendedWidth: 190,
-                selectedIndex: index,
-                onDestinationSelected: (i) => setState(() => index = i),
-                labelType: NavigationRailLabelType.none, // با ۹ بخش، حالت فشرده فقط آیکون (با راهنما) تا در پنجره کوچک سرریز نشود
-                leading: _RailBrand(profile: app.profile, extended: wide),
-                trailingAtBottom: true,
-                trailing: Padding(padding: const EdgeInsets.only(bottom: 14), child: _AccountButton(extended: wide)),
-                destinations: [
-                  for (final n in _navs)
-                    NavigationRailDestination(
-                      icon: Tooltip(message: n.label, child: Icon(n.icon)),
-                      selectedIcon: Tooltip(message: n.label, child: Icon(n.selectedIcon)),
-                      label: Text(n.label),
+      body: Column(
+        children: [
+          if (issues.isNotEmpty)
+            _Banner(
+              color: AppColors.negative(context),
+              icon: Icons.error_outline,
+              text: 'بررسی سلامت پایگاه داده مشکل پیدا کرد (${issues.first}). توصیه می‌شود از بخش «پشتیبان‌گیری» از آخرین نسخه سالم بازیابی کنید.',
+            ),
+          if (soon)
+            _Banner(
+              color: AppColors.warning(context),
+              icon: Icons.schedule,
+              text: 'اشتراک شما ${faDigits(sub.daysLeft)} روز دیگر به پایان می‌رسد.',
+              action: TextButton(onPressed: () => FileService.openUrl(AppConfig.sitePage('buy').toString()), child: const Text('تمدید اشتراک')),
+            ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final wide = box.maxWidth >= 1180;
+                return Row(
+                  children: [
+                    NavigationRail(
+                      extended: wide,
+                      minExtendedWidth: 190,
+                      selectedIndex: index,
+                      onDestinationSelected: (i) => setState(() => index = i),
+                      labelType: NavigationRailLabelType.none, // با ۹ بخش، حالت فشرده فقط آیکون (با راهنما) تا در پنجره کوچک سرریز نشود
+                      leading: _RailBrand(profile: app.profile, extended: wide),
+                      trailingAtBottom: true,
+                      trailing: Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: _AccountButton(extended: wide),
+                      ),
+                      destinations: [
+                        for (final n in _navs)
+                          NavigationRailDestination(
+                            icon: Tooltip(message: n.label, child: Icon(n.icon)),
+                            selectedIcon: Tooltip(message: n.label, child: Icon(n.selectedIcon)),
+                            label: Text(n.label),
+                          ),
+                      ],
                     ),
-                ],
-              ),
-              VerticalDivider(width: 1, color: AppColors.line(context)),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  child: KeyedSubtree(key: ValueKey('$index-${app.dataVersion}'), child: _page(index)),
-                ),
-              ),
-            ]);
-          }),
-        ),
-      ]),
+                    VerticalDivider(width: 1, color: AppColors.line(context)),
+                    Expanded(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        child: KeyedSubtree(key: ValueKey('$index-${app.dataVersion}'), child: _page(index)),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -127,10 +136,22 @@ class _Banner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        color: color.withAlpha(30),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        child: Row(children: [Icon(icon, size: 18, color: color), const SizedBox(width: 8), Expanded(child: Text(text, style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 13))), ?action]),
-      );
+    color: color.withAlpha(30),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    child: Row(
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 13),
+          ),
+        ),
+        ?action,
+      ],
+    ),
+  );
 }
 
 /// بالای منوی کناری: لوگوی اختیاری + نام کسب‌وکار (اگر لوگو یا نام تعریف نشده باشد، آیکون پیش‌فرض)
@@ -143,7 +164,13 @@ class _RailBrand extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final fallback = Icon(Icons.account_balance_wallet_outlined, color: cs.primary, size: size * 0.6);
     final logo = profile.logo;
-    if (logo == null) return SizedBox(width: size, height: size, child: Center(child: fallback));
+    if (logo == null) {
+      return SizedBox(
+        width: size,
+        height: size,
+        child: Center(child: fallback),
+      );
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: Image.memory(
@@ -152,7 +179,11 @@ class _RailBrand extends StatelessWidget {
         height: size,
         fit: BoxFit.contain,
         gaplessPlayback: true,
-        errorBuilder: (_, _, _) => SizedBox(width: size, height: size, child: Center(child: fallback)),
+        errorBuilder: (_, _, _) => SizedBox(
+          width: size,
+          height: size,
+          child: Center(child: fallback),
+        ),
       ),
     );
   }
@@ -170,13 +201,22 @@ class _RailBrand extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(10, 14, 10, 10),
       child: SizedBox(
         width: 170,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          _mark(context, 60),
-          if (name.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(name, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, height: 1.4)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _mark(context, 60),
+            if (name.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                name,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, height: 1.4),
+              ),
+            ],
           ],
-        ]),
+        ),
       ),
     );
   }
@@ -196,12 +236,10 @@ class _AccountButton extends StatelessWidget {
     final name = app.displayName;
     final avatar = CircleAvatar(
       radius: extended ? 18 : 20,
-      backgroundColor: cs.primaryContainer,
-      child: Text(avatarInitial(name), style: TextStyle(fontWeight: FontWeight.w700, color: cs.onPrimaryContainer)),
+      backgroundColor: cs.surfaceContainerHighest,
+      child: Icon(Icons.person_rounded, size: extended ? 22 : 24, color: cs.onSurfaceVariant),
     );
-    final status = sub == null
-        ? ''
-        : (sub.isActive ? 'اشتراک ${subscriptionStatusLabel(sub)} • ${faDigits(sub.daysLeft)} روز' : 'اشتراک ${subscriptionStatusLabel(sub)}');
+    final status = sub == null ? '' : (sub.isActive ? 'اشتراک ${subscriptionStatusLabel(sub)} • ${faDigits(sub.daysLeft)} روز' : 'اشتراک ${subscriptionStatusLabel(sub)}');
     final radius = BorderRadius.circular(14);
     return InkWell(
       borderRadius: radius,
@@ -210,19 +248,41 @@ class _AccountButton extends StatelessWidget {
           ? Container(
               width: 176,
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: AppColors.line(context))),
-              child: Row(children: [
-                avatar,
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                    Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: color, fontWeight: FontWeight.w600)),
-                  ]),
-                ),
-              ]),
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(color: AppColors.line(context)),
+              ),
+              child: Row(
+                children: [
+                  avatar,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                        ),
+                        Text(
+                          status,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: color, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             )
-          : Tooltip(message: '$name\n$status', child: Padding(padding: const EdgeInsets.all(6), child: avatar)),
+          : Tooltip(
+              message: '$name\n$status',
+              child: Padding(padding: const EdgeInsets.all(6), child: avatar),
+            ),
     );
   }
 }

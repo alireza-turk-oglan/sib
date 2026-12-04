@@ -59,7 +59,6 @@ function page(string $title, string $body, string $nav = ''): never
     if (setting('download_url') !== '') $items[] = ['dl', e(setting('download_url')), 'دانلود نرم‌افزار', 'M12 3v12m0 0l-4-4m4 4l4-4M4 20h16'];
 
     $uname = (string)($_SESSION['uname'] ?? '');
-    $initial = e(mb_substr($uname !== '' ? $uname : '؟', 0, 1));
     $links = '';
     foreach ($items as [$key, $href, $label, $d]) {
         $links .= '<a class="usr-link' . ($act === $key ? ' on' : '') . '" href="' . $href . '">' . $ic($d) . '<span>' . $label . '</span></a>';
@@ -67,7 +66,7 @@ function page(string $title, string $body, string $nav = ''): never
 
     echo $head . '<div class="wrap wide usr"><aside class="usr-side">'
         . '<a class="usr-brand" href="/">' . $site . '</a>'
-        . '<div class="usr-me"><span class="usr-avatar">' . $initial . '</span><span class="usr-name">' . e($uname) . '</span></div>'
+        . '<div class="usr-me"><span class="usr-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span><span class="usr-name">' . e($uname) . '</span></div>'
         . '<nav class="usr-nav">' . $links . '</nav>'
         . '<form method="post" action="/logout" class="usr-out">' . csrf_field()
         . '<button class="usr-link">' . $ic('M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10') . '<span>خروج</span></button></form>'
