@@ -10,17 +10,26 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: minify-main
+  cancel-in-progress: false
+
 jobs:
   minify:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
 
-      - uses: shivammathur/setup-php@v2
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
         with:
           php-version: "8.2"
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: "20"
 
@@ -41,6 +50,7 @@ jobs:
             sib-backend/tools/router.php
           do
             php .github/scripts/minify_php.php "$f" > /tmp/out.php
+
             if php -l /tmp/out.php > /dev/null 2>&1; then
               cp /tmp/out.php "$f"
               echo "PHP ok: $f"
@@ -53,15 +63,30 @@ jobs:
         run: |
           find lib -type f -name '*.dart' \
             ! -name 'app_version.dart' \
-            ! -name '*.g.dart' ! -name '*.freezed.dart' \
+            ! -name '*.g.dart' \
+            ! -name '*.freezed.dart' \
             -print0 | xargs -0 -r python3 .github/scripts/minify_dart.py
 
-      - name: Push to minified branch
+      - name: Commit and Push to main
         run: |
-          rm -rf .github
-          git config user.name  "github-actions[bot]"
+          git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -B minified
-          git add -A
-          git commit -m "Minified build from ${GITHUB_SHA::7}" || echo "nothing to commit"
-          git push -f origin minified
+
+          git add -A -- \
+            sib-backend/public/assets/style.css \
+            sib-backend/app/core.php \
+            sib-backend/app/services.php \
+            sib-backend/public/admin.php \
+            sib-backend/public/api.php \
+            sib-backend/public/index.php \
+            sib-backend/public/install.php \
+            sib-backend/tools/router.php \
+            lib/
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Minify source files [skip ci]"
+          git push origin HEAD:main

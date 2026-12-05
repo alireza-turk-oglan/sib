@@ -149,3 +149,4 @@ backup/ backups/ _.zip _.7z _.rar _.tar \*.gz
 # Binary files & assets
 
 assets/ docs/ scripts/ test/ tests_sql/ windows/
+.github/
