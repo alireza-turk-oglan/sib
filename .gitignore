@@ -36,6 +36,7 @@ migrate_working_dir/
 /test/
 /tests_sql/
 /docs/
+/env/
 /scripts/
 README1.md
 sib-backend/schema.sql
