@@ -5,7 +5,10 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../../data/models.dart';
+import '../../data/repos/repo_extras.dart';
+import '../../domain/pricing.dart';
 import 'item_dialogs.dart';
+import 'price_tools.dart';
 
 class ItemsPage extends StatefulWidget {
   const ItemsPage({super.key});
@@ -21,6 +24,7 @@ class _ItemsPageState extends State<ItemsPage> {
   final _q = TextEditingController();
   List<Item> list = [];
   List<Category> cats = [];
+  Map<int, ItemDiscount> discounts = {};
   bool loading = true;
 
   @override
@@ -51,8 +55,10 @@ class _ItemsPageState extends State<ItemsPage> {
         query: _q.text,
       ),
     );
+    final d = tryValue(context, () => s.items.activeDiscounts());
     setState(() {
       list = r ?? [];
+      discounts = d ?? {};
       loading = false;
     });
   }
@@ -83,6 +89,14 @@ class _ItemsPageState extends State<ItemsPage> {
             title: 'کالا و خدمات',
             subtitle: 'قیمت‌ها، موجودی و دسته‌بندی',
             actions: [
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await showPriceTools(context, kind: kind);
+                  _reload();
+                },
+                icon: const Icon(Icons.price_change_outlined),
+                label: const Text('قیمت‌گذاری گروهی و تخفیف'),
+              ),
               OutlinedButton.icon(
                 onPressed: () async {
                   await showCategoriesDialog(context, kind);
@@ -134,10 +148,7 @@ class _ItemsPageState extends State<ItemsPage> {
                   label: 'دسته‌بندی',
                   value: categoryId,
                   items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('همه'),
-                    ),
+                    const DropdownMenuItem<int?>(value: null, child: Text('همه')),
                     for (final c in cats)
                       DropdownMenuItem<int?>(value: c.id, child: Text(c.name)),
                   ],
@@ -178,12 +189,44 @@ class _ItemsPageState extends State<ItemsPage> {
     final head = TextStyle(fontSize: 12, color: AppColors.muted(context));
     Widget c(String t, {double? w, TextStyle? st, bool end = false}) {
       final x = Align(
-        alignment: end
-            ? AlignmentDirectional.centerEnd
-            : AlignmentDirectional.centerStart,
+        alignment:
+            end ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
         child: Text(t, style: st, maxLines: 1, overflow: TextOverflow.ellipsis),
       );
       return w == null ? Expanded(child: x) : SizedBox(width: w, child: x);
+    }
+
+    Widget salePrice(Item i) {
+      final d = discounts[i.id];
+      if (d == null) return c(fmtMoney(i.salePrice), w: 115, end: true);
+      final eff = i.salePrice - d.discountFor(1, i.salePrice);
+      return SizedBox(
+        width: 115,
+        child: Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                fmtMoney(eff),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.warning(context),
+                ),
+              ),
+              Text(
+                fmtMoney(i.salePrice),
+                style: TextStyle(
+                  fontSize: 11,
+                  decoration: TextDecoration.lineThrough,
+                  color: AppColors.muted(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
     }
 
     return AppCard(
@@ -213,17 +256,14 @@ class _ItemsPageState extends State<ItemsPage> {
               itemBuilder: (context, idx) {
                 final i = list[idx];
                 final low = i.lowStock;
+                final d = discounts[i.id];
                 return Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: SizedBox(
                     height: 46,
                     child: Row(
                       children: [
-                        c(
-                          i.code,
-                          w: 70,
-                          st: TextStyle(color: AppColors.muted(context)),
-                        ),
+                        c(i.code, w: 70, st: TextStyle(color: AppColors.muted(context))),
                         Expanded(
                           child: Row(
                             children: [
@@ -232,24 +272,27 @@ class _ItemsPageState extends State<ItemsPage> {
                                   i.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
                                 ),
                               ),
                               if (!i.isActive) ...[
                                 const SizedBox(width: 8),
                                 StatusChip('غیرفعال', AppColors.muted(context)),
                               ],
+                              if (d != null) ...[
+                                const SizedBox(width: 8),
+                                StatusChip(
+                                  'تخفیف ${d.label} تا ${fmtJalali(d.endsOn)}',
+                                  AppColors.warning(context),
+                                ),
+                              ],
                             ],
                           ),
                         ),
                         c(i.categoryName ?? '—', w: 120),
-                        c(fmtMoney(i.salePrice), w: 115, end: true),
+                        salePrice(i),
                         c(
-                          i.purchasePrice == 0
-                              ? '—'
-                              : fmtMoney(i.purchasePrice),
+                          i.purchasePrice == 0 ? '—' : fmtMoney(i.purchasePrice),
                           w: 115,
                           end: true,
                         ),
@@ -275,9 +318,7 @@ class _ItemsPageState extends State<ItemsPage> {
                                   tooltip: 'تعدیل موجودی',
                                   icon: const Icon(Icons.tune, size: 20),
                                   onPressed: () async {
-                                    if (await showStockAdjust(context, i)) {
-                                      _reload();
-                                    }
+                                    if (await showStockAdjust(context, i)) _reload();
                                   },
                                 ),
                               IconButton(
@@ -291,11 +332,7 @@ class _ItemsPageState extends State<ItemsPage> {
                                 tooltip: 'ویرایش',
                                 icon: const Icon(Icons.edit_outlined, size: 20),
                                 onPressed: () async {
-                                  if (await showItemForm(
-                                    context,
-                                    kind: kind,
-                                    edit: i,
-                                  )) {
+                                  if (await showItemForm(context, kind: kind, edit: i)) {
                                     _reload();
                                   }
                                 },
@@ -303,10 +340,7 @@ class _ItemsPageState extends State<ItemsPage> {
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 tooltip: 'حذف',
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  size: 20,
-                                ),
+                                icon: const Icon(Icons.delete_outline, size: 20),
                                 onPressed: () => _delete(i),
                               ),
                             ],

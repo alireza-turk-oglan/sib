@@ -5,13 +5,13 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../../data/models.dart';
+import '../../data/repos/repo_extras.dart';
 import '../../domain/invoice_calc.dart';
 import '../../services/file_service.dart';
 import '../../services/pdf_export.dart';
 import '../payments/payment_dialog.dart';
 import 'invoice_editor_page.dart';
 
-/// نمایش جزئیات فاکتور با امکان پرداخت، ویرایش، PDF/چاپ و حذف. true = داده تغییر کرد.
 Future<bool> showInvoiceView(BuildContext context, int invoiceId) async {
   final r = await showDialog<bool>(
     context: context,
@@ -21,10 +21,104 @@ Future<bool> showInvoiceView(BuildContext context, int invoiceId) async {
 }
 
 Color statusColor(BuildContext c, PayStatus s) => switch (s) {
-  PayStatus.paid => AppColors.positive(c),
-  PayStatus.partial => AppColors.warning(c),
-  PayStatus.unpaid => AppColors.negative(c),
-};
+      PayStatus.paid => AppColors.positive(c),
+      PayStatus.partial => AppColors.warning(c),
+      PayStatus.unpaid => AppColors.negative(c),
+    };
+
+/// حذف فاکتور. اگر پرداخت ثبت‌شده داشته باشد، فهرست پرداخت‌ها نشان داده می‌شود و
+/// کاربر می‌تواند فاکتور را همراه با پرداخت‌هایش حذف کند (یا فاکتور را باز کند).
+/// خروجی true یعنی چیزی تغییر کرد و صفحه باید بازخوانی شود.
+Future<bool> deleteInvoiceFlow(
+  BuildContext context,
+  InvoiceSummary s, {
+  bool offerView = false,
+}) async {
+  final svc = context.svc;
+  final detail = tryValue(context, () => svc.invoices.get(s.id));
+  if (detail == null || !context.mounted) return false;
+  final payments = detail.payments;
+
+  if (payments.isEmpty) {
+    final ok = await confirmDialog(
+      context,
+      title: 'حذف فاکتور',
+      message:
+          'فاکتور شماره ${faDigits(s.number)} حذف شود؟ موجودی انبار به حالت قبل برمی‌گردد.',
+      confirmLabel: 'حذف',
+      danger: true,
+    );
+    if (!ok || !context.mounted) return false;
+    final done = tryRun(context, () => svc.invoices.delete(s.id));
+    if (done && context.mounted) toast(context, 'فاکتور حذف شد.');
+    return done;
+  }
+
+  final cs = Theme.of(context).colorScheme;
+  final sum = payments.fold<int>(0, (a, p) => a + p.amount);
+  final choice = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AppDialog(
+      title: 'فاکتور ${faDigits(s.number)} پرداخت ثبت‌شده دارد',
+      width: 480,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, 'cancel'),
+          child: const Text('انصراف'),
+        ),
+        if (offerView)
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'view'),
+            child: const Text('مشاهده فاکتور و پرداخت‌ها'),
+          ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: cs.error,
+            foregroundColor: cs.onError,
+          ),
+          onPressed: () => Navigator.pop(ctx, 'delete'),
+          child: const Text('حذف پرداخت‌ها و فاکتور'),
+        ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'برای حذف این فاکتور، پرداخت‌های زیر هم حذف می‌شوند:',
+          ),
+          const SizedBox(height: 8),
+          for (final p in payments)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                '${fmtToman(p.amount)} — ${kMethodLabels[p.method] ?? p.method}',
+              ),
+              subtitle: Text(
+                '${fmtJalali(p.date)}${p.description.isNotEmpty ? ' • ${p.description}' : ''}',
+              ),
+            ),
+          const Divider(),
+          Text(
+            'جمع پرداخت‌ها: ${fmtToman(sum)}',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (!context.mounted || choice == null || choice == 'cancel') return false;
+
+  if (choice == 'view') {
+    await showInvoiceView(context, s.id);
+    return true; // ممکن است پرداختی حذف/ثبت شده باشد؛ فهرست بازخوانی شود
+  }
+
+  final done = tryRun(context, () => svc.invoices.deleteWithPayments(s.id));
+  if (done && context.mounted) toast(context, 'فاکتور و پرداخت‌های آن حذف شد.');
+  return done;
+}
 
 class _InvoiceView extends StatefulWidget {
   final int invoiceId;
@@ -80,8 +174,7 @@ class _InvoiceViewState extends State<_InvoiceView> {
     if (!await confirmDialog(
       context,
       title: 'حذف پرداخت',
-      message:
-          'پرداخت ${fmtToman(p.amount)} مورخ ${fmtJalali(p.date)} حذف شود؟',
+      message: 'پرداخت ${fmtToman(p.amount)} مورخ ${fmtJalali(p.date)} حذف شود؟',
       confirmLabel: 'حذف',
       danger: true,
     )) {
@@ -109,20 +202,8 @@ class _InvoiceViewState extends State<_InvoiceView> {
 
   Future<void> _delete() async {
     final s = d!.summary;
-    if (!await confirmDialog(
-      context,
-      title: 'حذف فاکتور',
-      message:
-          'فاکتور شماره ${faDigits(s.number)} حذف شود؟ موجودی انبار به حالت قبل برمی‌گردد.',
-      confirmLabel: 'حذف',
-      danger: true,
-    )) {
-      return;
-    }
-    if (!mounted) return;
-    if (tryRun(context, () => context.svc.invoices.delete(s.id))) {
-      toast(context, 'فاکتور حذف شد.');
-      Navigator.pop(context, true);
+    if (await deleteInvoiceFlow(context, s)) {
+      if (mounted) Navigator.pop(context, true);
     }
   }
 
@@ -151,9 +232,7 @@ class _InvoiceViewState extends State<_InvoiceView> {
         if (mounted) {
           toast(
             context,
-            ok
-                ? 'فایل PDF باز شد؛ از آن‌جا چاپ کنید.'
-                : 'باز کردن PDF ممکن نشد: $path',
+            ok ? 'فایل PDF باز شد؛ از آن‌جا چاپ کنید.' : 'باز کردن PDF ممکن نشد: $path',
             error: !ok,
           );
         }
@@ -227,10 +306,7 @@ class _InvoiceViewState extends State<_InvoiceView> {
               Text(
                 '${s.isSale ? 'مشتری' : 'طرف‌حساب'}: ${s.partyName.isEmpty ? 'متفرقه' : s.partyName}',
               ),
-              StatusChip(
-                payStatusLabel(s.status),
-                statusColor(context, s.status),
-              ),
+              StatusChip(payStatusLabel(s.status), statusColor(context, s.status)),
             ],
           ),
           if ((s.description ?? '').isNotEmpty)
@@ -252,10 +328,7 @@ class _InvoiceViewState extends State<_InvoiceView> {
               children: [
                 Text(
                   'جمع کل: ${fmtToman(s.total)}',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
                 Text(
                   'پرداخت‌شده: ${fmtToman(s.paid)}',
@@ -276,9 +349,10 @@ class _InvoiceViewState extends State<_InvoiceView> {
             children: [
               Text(
                 s.isSale ? 'دریافت‌ها' : 'پرداخت‌ها',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                style: Theme.of(context)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
               ),
               const Spacer(),
               if (s.remaining > 0)
@@ -321,21 +395,13 @@ class _InvoiceViewState extends State<_InvoiceView> {
   Widget _linesTable(BuildContext context, InvoiceDetail x) {
     final head = TextStyle(fontSize: 12, color: AppColors.muted(context));
     Widget cell(String t, {double? w, TextStyle? st, bool end = false}) {
-      final txt = Text(
-        t,
-        style: st,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      );
+      final txt = Text(t, style: st, maxLines: 1, overflow: TextOverflow.ellipsis);
       final aligned = Align(
-        alignment: end
-            ? AlignmentDirectional.centerEnd
-            : AlignmentDirectional.centerStart,
+        alignment:
+            end ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
         child: txt,
       );
-      return w == null
-          ? Expanded(child: aligned)
-          : SizedBox(width: w, child: aligned);
+      return w == null ? Expanded(child: aligned) : SizedBox(width: w, child: aligned);
     }
 
     return DecoratedBox(

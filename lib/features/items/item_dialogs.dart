@@ -8,19 +8,25 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/inputs.dart';
 import '../../core/widgets/jalali_picker.dart';
 import '../../data/models.dart';
+import '../../data/repos/repo_extras.dart';
 
-/// فرم کالا/خدمت. true = ذخیره شد.
+/// فرم کالا/خدمت؛ شناسه‌ی مورد ذخیره‌شده را برمی‌گرداند (null = انصراف).
+Future<int?> showItemFormResult(
+  BuildContext context, {
+  required String kind,
+  Item? edit,
+}) =>
+    showDialog<int>(
+      context: context,
+      builder: (_) => _ItemForm(kind: kind, edit: edit),
+    );
+
 Future<bool> showItemForm(
   BuildContext context, {
   required String kind,
   Item? edit,
-}) async {
-  final r = await showDialog<bool>(
-    context: context,
-    builder: (_) => _ItemForm(kind: kind, edit: edit),
-  );
-  return r ?? false;
-}
+}) async =>
+    (await showItemFormResult(context, kind: kind, edit: edit)) != null;
 
 class _ItemForm extends StatefulWidget {
   final String kind;
@@ -85,9 +91,10 @@ class _ItemFormState extends State<_ItemForm> {
     final buy = parseMoney(_buy.text) ?? 0;
     final opening = ((parseQty(_opening.text) ?? 0) * 1000).round();
     final min = ((parseQty(_min.text) ?? 0) * 1000).round();
+    int? savedId;
     final ok = tryRun(context, () {
       if (widget.edit == null) {
-        repo.create(
+        savedId = repo.create(
           kind: widget.kind,
           name: _name.text,
           code: _code.text,
@@ -112,9 +119,10 @@ class _ItemFormState extends State<_ItemForm> {
           minStockMilli: min,
           isActive: _active,
         );
+        savedId = widget.edit!.id;
       }
     });
-    if (ok) Navigator.pop(context, true);
+    if (ok) Navigator.pop(context, savedId);
   }
 
   @override
@@ -125,7 +133,7 @@ class _ItemFormState extends State<_ItemForm> {
       width: 520,
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context, false),
+          onPressed: () => Navigator.pop(context),
           child: const Text('انصراف'),
         ),
         FilledButton(onPressed: _save, child: const Text('ذخیره')),
@@ -140,6 +148,7 @@ class _ItemFormState extends State<_ItemForm> {
               controller: _name,
               autofocus: true,
               maxLength: 120,
+              inputFormatters: const [CleanTextFormatter()],
               decoration: deco('نام $noun'),
               validator: (v) => requiredValidator(v, 'نام را وارد کنید.'),
             ),
@@ -170,9 +179,7 @@ class _ItemFormState extends State<_ItemForm> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: MoneyField(controller: _sale, label: 'قیمت فروش'),
-                ),
+                Expanded(child: MoneyField(controller: _sale, label: 'قیمت فروش')),
                 const SizedBox(width: 10),
                 Expanded(
                   child: MoneyField(
@@ -218,6 +225,7 @@ class _ItemFormState extends State<_ItemForm> {
               controller: _desc,
               maxLines: 2,
               maxLength: 500,
+              inputFormatters: const [CleanTextFormatter()],
               decoration: deco('توضیحات'),
             ),
             if (widget.edit != null)
@@ -242,12 +250,8 @@ String fmtQtyPlain(double q) {
   return s;
 }
 
-/// مدیریت دسته‌بندی‌ها
 Future<void> showCategoriesDialog(BuildContext context, String kind) =>
-    showDialog<void>(
-      context: context,
-      builder: (_) => _Categories(kind: kind),
-    );
+    showDialog<void>(context: context, builder: (_) => _Categories(kind: kind));
 
 class _Categories extends StatefulWidget {
   final String kind;
@@ -281,70 +285,130 @@ class _CategoriesState extends State<_Categories> {
 
   void _add() {
     if (_name.text.trim().isEmpty) return;
-    if (tryRun(
-      context,
-      () => context.svc.items.addCategory(widget.kind, _name.text),
-    )) {
+    if (tryRun(context, () => context.svc.items.addCategory(widget.kind, _name.text))) {
       _name.clear();
+      _load();
+    }
+  }
+
+  /// حذف دسته‌بندی؛ اگر کالا/خدمتی از آن استفاده می‌کند، فهرست آن‌ها نشان داده می‌شود.
+  Future<void> _delete(Category c) async {
+    final repo = context.svc.items;
+    final names = tryValue(context, () => repo.itemNamesInCategory(c.id));
+    if (names == null || !mounted) return;
+
+    if (names.isEmpty) {
+      if (!await confirmDialog(
+        context,
+        title: 'حذف دسته‌بندی',
+        message: '«${c.name}» حذف شود؟',
+        confirmLabel: 'حذف',
+        danger: true,
+      )) {
+        return;
+      }
+      if (!mounted) return;
+      if (tryRun(context, () => repo.deleteCategoryDetaching(c.id, detach: false))) {
+        _load();
+      }
+      return;
+    }
+
+    final cs = Theme.of(context).colorScheme;
+    final shown = names.take(25).toList();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AppDialog(
+        title: 'دسته‌بندی «${c.name}» در ${faDigits(names.length)} مورد استفاده شده است',
+        width: 440,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: cs.error,
+              foregroundColor: cs.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('بدون‌دسته کردن این موارد و حذف دسته'),
+          ),
+        ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('موارد زیر این دسته‌بندی را دارند:'),
+            const SizedBox(height: 6),
+            for (final n in shown) Text('• $n'),
+            if (names.length > shown.length)
+              Text('… و ${faDigits(names.length - shown.length)} مورد دیگر'),
+            const SizedBox(height: 10),
+            Text(
+              'اگر ادامه دهید، این موارد بدون دسته‌بندی می‌شوند (خودِ کالا/خدمت و فاکتورها تغییری نمی‌کنند).',
+              style: TextStyle(color: AppColors.muted(context), height: 1.7),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (tryRun(context, () => repo.deleteCategoryDetaching(c.id, detach: true))) {
+      toast(context, 'دسته‌بندی حذف شد.');
       _load();
     }
   }
 
   @override
   Widget build(BuildContext context) => AppDialog(
-    title: 'دسته‌بندی ${widget.kind == 'product' ? 'کالاها' : 'خدمات'}',
-    width: 420,
-    actions: [
-      FilledButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('بستن'),
-      ),
-    ],
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
+        title: 'دسته‌بندی ${widget.kind == 'product' ? 'کالاها' : 'خدمات'}',
+        width: 420,
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('بستن'),
+          ),
+        ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: TextField(
-                controller: _name,
-                decoration: deco('دسته‌بندی جدید'),
-                onSubmitted: (_) => _add(),
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _name,
+                    inputFormatters: const [CleanTextFormatter()],
+                    decoration: deco('دسته‌بندی جدید'),
+                    onSubmitted: (_) => _add(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(onPressed: _add, icon: const Icon(Icons.add)),
+              ],
             ),
-            const SizedBox(width: 8),
-            IconButton.filled(onPressed: _add, icon: const Icon(Icons.add)),
+            const SizedBox(height: 10),
+            if (cats.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text('دسته‌بندی‌ای تعریف نشده است.'),
+              ),
+            for (final c in cats)
+              ListTile(
+                dense: true,
+                title: Text(c.name),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  tooltip: 'حذف',
+                  onPressed: () => _delete(c),
+                ),
+              ),
           ],
         ),
-        const SizedBox(height: 10),
-        if (cats.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: Text('دسته‌بندی‌ای تعریف نشده است.'),
-          ),
-        for (final c in cats)
-          ListTile(
-            dense: true,
-            title: Text(c.name),
-            trailing: IconButton(
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () {
-                if (tryRun(
-                  context,
-                  () => context.svc.items.deleteCategory(c.id),
-                )) {
-                  _load();
-                }
-              },
-            ),
-          ),
-      ],
-    ),
-  );
+      );
 }
 
-/// تعدیل دستی موجودی. true = ثبت شد.
 Future<bool> showStockAdjust(BuildContext context, Item item) async {
   final r = await showDialog<bool>(
     context: context,
@@ -397,61 +461,70 @@ class _StockAdjustState extends State<_StockAdjust> {
 
   @override
   Widget build(BuildContext context) => AppDialog(
-    title: 'تعدیل موجودی: ${widget.item.name}',
-    width: 420,
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context, false),
-        child: const Text('انصراف'),
-      ),
-      FilledButton(onPressed: _save, child: const Text('ثبت')),
-    ],
-    child: Form(
-      key: _form,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('موجودی فعلی: ${fmtQty(widget.item.stock)}'),
-          const SizedBox(height: 10),
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: true, label: Text('افزایش')),
-              ButtonSegment(value: false, label: Text('کاهش')),
-            ],
-            selected: {_increase},
-            onSelectionChanged: (s) => setState(() => _increase = s.first),
+        title: 'تعدیل موجودی: ${widget.item.name}',
+        width: 420,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('انصراف'),
           ),
-          const SizedBox(height: 12),
-          QtyField(controller: _qty, label: 'مقدار'),
-          const SizedBox(height: 12),
-          JalaliDateField(
-            label: 'تاریخ',
-            value: _date,
-            onChanged: (d) => setState(() => _date = d ?? _date),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _note,
-            maxLength: 200,
-            decoration: deco('علت (اختیاری، مثلاً انبارگردانی)'),
-          ),
+          FilledButton(onPressed: _save, child: const Text('ثبت')),
         ],
-      ),
-    ),
-  );
+        child: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('موجودی فعلی: ${fmtQty(widget.item.stock)}'),
+              const SizedBox(height: 10),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: true, label: Text('افزایش')),
+                  ButtonSegment(value: false, label: Text('کاهش')),
+                ],
+                selected: {_increase},
+                onSelectionChanged: (s) => setState(() => _increase = s.first),
+              ),
+              const SizedBox(height: 12),
+              QtyField(controller: _qty, label: 'مقدار'),
+              const SizedBox(height: 12),
+              JalaliDateField(
+                label: 'تاریخ',
+                value: _date,
+                onChanged: (d) => setState(() => _date = d ?? _date),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _note,
+                maxLength: 200,
+                inputFormatters: const [CleanTextFormatter()],
+                decoration: deco('علت (اختیاری، مثلاً انبارگردانی)'),
+              ),
+            ],
+          ),
+        ),
+      );
 }
 
-/// تاریخچه تغییر قیمت و موجودی
 Future<void> showItemHistory(BuildContext context, Item item) =>
-    showDialog<void>(
-      context: context,
-      builder: (_) => _ItemHistory(item: item),
-    );
+    showDialog<void>(context: context, builder: (_) => _ItemHistory(item: item));
 
 class _ItemHistory extends StatelessWidget {
   final Item item;
   const _ItemHistory({required this.item});
+
+  static const _sources = {
+    'purchase_invoice': 'فاکتور خرید',
+    'bulk': 'تغییر گروهی قیمت',
+  };
+
+  static const _discStatus = {
+    'active': 'جاری',
+    'scheduled': 'زمان‌بندی‌شده',
+    'expired': 'پایان‌یافته',
+    'cancelled': 'لغوشده',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -460,6 +533,8 @@ class _ItemHistory extends StatelessWidget {
     final stock = item.isProduct
         ? repo.stockHistory(item.id)
         : const <Map<String, Object?>>[];
+    final discounts = repo.discountsOf(item.id);
+    final today = isoDate(DateTime.now());
     const reasons = {
       'opening': 'موجودی اولیه',
       'sale': 'فروش',
@@ -469,6 +544,7 @@ class _ItemHistory extends StatelessWidget {
     final tabs = [
       const Tab(text: 'تغییرات قیمت'),
       if (item.isProduct) const Tab(text: 'گردش موجودی'),
+      const Tab(text: 'تخفیف‌ها'),
     ];
     return AppDialog(
       title: 'تاریخچه: ${item.name}',
@@ -498,7 +574,7 @@ class _ItemHistory extends StatelessWidget {
                               'فروش: ${fmtToman(p['sale_price'] as int)}   |   خرید: ${fmtToman(p['purchase_price'] as int)}',
                             ),
                             subtitle: Text(
-                              '${fmtJalaliDateTime('${p['changed_at']}')} • ${p['source'] == 'purchase_invoice' ? 'فاکتور خرید' : 'دستی'}',
+                              '${fmtJalaliDateTime('${p['changed_at']}')} • ${_sources[p['source']] ?? 'دستی'}',
                             ),
                           ),
                       ],
@@ -521,13 +597,31 @@ class _ItemHistory extends StatelessWidget {
                               padding: const EdgeInsets.all(16),
                               child: Text(
                                 'گردشی ثبت نشده است.',
-                                style: TextStyle(
-                                  color: AppColors.muted(context),
-                                ),
+                                style: TextStyle(color: AppColors.muted(context)),
                               ),
                             ),
                         ],
                       ),
+                    ListView(
+                      children: [
+                        for (final d in discounts)
+                          ListTile(
+                            dense: true,
+                            title: Text('تخفیف ${d.label}'),
+                            subtitle: Text(
+                              'از ${fmtJalali(d.startsOn)} تا ${fmtJalali(d.endsOn)} • ${_discStatus[d.statusAt(today)]}',
+                            ),
+                          ),
+                        if (discounts.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(
+                              'تخفیفی ثبت نشده است.',
+                              style: TextStyle(color: AppColors.muted(context)),
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),

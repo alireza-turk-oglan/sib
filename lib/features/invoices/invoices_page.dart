@@ -94,19 +94,8 @@ class _InvoicesPageState extends State<InvoicesPage> {
   }
 
   Future<void> _delete(InvoiceSummary i) async {
-    if (!await confirmDialog(
-      context,
-      title: 'حذف فاکتور',
-      message: 'فاکتور شماره ${faDigits(i.number)} حذف شود؟',
-      confirmLabel: 'حذف',
-      danger: true,
-    )) {
-      return;
-    }
-    if (!mounted) return;
-    if (tryRun(context, () => context.svc.invoices.delete(i.id))) {
-      toast(context, 'فاکتور حذف شد.');
-      _reload();
+    if (await deleteInvoiceFlow(context, i, offerView: true)) {
+      _reload(reloadParties: true);
     }
   }
 
@@ -127,9 +116,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
                 onPressed: _new,
                 icon: const Icon(Icons.add),
                 label: Text(
-                  kind == 'sale'
-                      ? 'فاکتور فروش جدید'
-                      : 'فاکتور خرید / هزینه جدید',
+                  kind == 'sale' ? 'فاکتور فروش جدید' : 'فاکتور خرید / هزینه جدید',
                 ),
               ),
             ],
@@ -142,10 +129,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(value: 'sale', label: Text('فروش و خدمات')),
-                  ButtonSegment(
-                    value: 'purchase',
-                    label: Text('خرید و هزینه‌ها'),
-                  ),
+                  ButtonSegment(value: 'purchase', label: Text('خرید و هزینه‌ها')),
                 ],
                 selected: {kind},
                 onSelectionChanged: (s) {
@@ -170,10 +154,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
                   label: kind == 'sale' ? 'مشتری' : 'تأمین‌کننده',
                   value: partyId,
                   items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('همه'),
-                    ),
+                    const DropdownMenuItem<int?>(value: null, child: Text('همه')),
                     for (final p in parties)
                       DropdownMenuItem<int?>(
                         value: p.id,
@@ -194,14 +175,8 @@ class _InvoicesPageState extends State<InvoicesPage> {
                   items: const [
                     DropdownMenuItem(value: 'all', child: Text('همه')),
                     DropdownMenuItem(value: 'open', child: Text('تسویه‌نشده')),
-                    DropdownMenuItem(
-                      value: 'unpaid',
-                      child: Text('پرداخت‌نشده'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'partial',
-                      child: Text('پرداخت جزئی'),
-                    ),
+                    DropdownMenuItem(value: 'unpaid', child: Text('پرداخت‌نشده')),
+                    DropdownMenuItem(value: 'partial', child: Text('پرداخت جزئی')),
                     DropdownMenuItem(value: 'paid', child: Text('تسویه‌شده')),
                   ],
                   onChanged: (v) {
@@ -251,9 +226,8 @@ class _InvoicesPageState extends State<InvoicesPage> {
     final head = TextStyle(fontSize: 12, color: AppColors.muted(context));
     Widget c(String t, {double? w, TextStyle? st, bool end = false}) {
       final x = Align(
-        alignment: end
-            ? AlignmentDirectional.centerEnd
-            : AlignmentDirectional.centerStart,
+        alignment:
+            end ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
         child: Text(t, style: st, maxLines: 1, overflow: TextOverflow.ellipsis),
       );
       return w == null ? Expanded(child: x) : SizedBox(width: w, child: x);
@@ -288,10 +262,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
                 return InkWell(
                   onTap: () => _open(i),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 6,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     child: SizedBox(
                       height: 38,
                       child: Row(
@@ -333,14 +304,9 @@ class _InvoicesPageState extends State<InvoicesPage> {
                                 if (i.remaining > 0)
                                   IconButton(
                                     visualDensity: VisualDensity.compact,
-                                    tooltip: i.isSale
-                                        ? 'ثبت دریافت'
-                                        : 'ثبت پرداخت',
+                                    tooltip: i.isSale ? 'ثبت دریافت' : 'ثبت پرداخت',
                                     onPressed: () => _pay(i),
-                                    icon: const Icon(
-                                      Icons.payments_outlined,
-                                      size: 20,
-                                    ),
+                                    icon: const Icon(Icons.payments_outlined, size: 20),
                                   ),
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
@@ -354,19 +320,13 @@ class _InvoicesPageState extends State<InvoicesPage> {
                                       _reload();
                                     }
                                   },
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 20,
-                                  ),
+                                  icon: const Icon(Icons.edit_outlined, size: 20),
                                 ),
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
                                   tooltip: 'حذف',
                                   onPressed: () => _delete(i),
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    size: 20,
-                                  ),
+                                  icon: const Icon(Icons.delete_outline, size: 20),
                                 ),
                               ],
                             ),

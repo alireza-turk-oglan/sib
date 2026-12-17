@@ -2,17 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/inputs.dart';
 import '../../data/models.dart';
 
-/// فرم ثبت/ویرایش مشتری یا تأمین‌کننده. شناسه ثبت‌شده یا null (انصراف).
 Future<int?> showPartyForm(
   BuildContext context, {
   required String kind,
   Party? edit,
-}) => showDialog<int>(
-  context: context,
-  builder: (_) => _PartyForm(kind: kind, edit: edit),
-);
+}) =>
+    showDialog<int>(
+      context: context,
+      builder: (_) => _PartyForm(kind: kind, edit: edit),
+    );
 
 class _PartyForm extends StatefulWidget {
   final String kind;
@@ -99,6 +100,7 @@ class _PartyFormState extends State<_PartyForm> {
               controller: _name,
               autofocus: true,
               maxLength: 100,
+              inputFormatters: const [CleanTextFormatter()],
               decoration: deco('نام و نام خانوادگی'),
               validator: (v) => requiredValidator(v, 'نام را وارد کنید.'),
             ),
@@ -107,6 +109,7 @@ class _PartyFormState extends State<_PartyForm> {
               controller: _mobile,
               keyboardType: TextInputType.phone,
               textDirection: TextDirection.ltr,
+              inputFormatters: const [PhoneInputFormatter()],
               decoration: deco('شماره موبایل (اختیاری)', hint: '09123456789'),
             ),
             if (widget.edit == null) ...[
@@ -118,22 +121,20 @@ class _PartyFormState extends State<_PartyForm> {
               ),
             ] else ...[
               const SizedBox(height: 8),
-              Text(
-                'کد: ${widget.edit!.code}',
-                style: const TextStyle(fontSize: 12.5),
-              ),
+              Text('کد: ${widget.edit!.code}', style: const TextStyle(fontSize: 12.5)),
             ],
             const SizedBox(height: 12),
             TextFormField(
               controller: _desc,
               maxLines: 2,
               maxLength: 500,
+              inputFormatters: const [CleanTextFormatter()],
               decoration: deco('توضیحات'),
             ),
             if (_isCustomer)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('رضایت دریافت پیامک تبلیغاتی و مناسبتی'),
+                title: const Text('رضایت دریافت پیامک تبلیغاتی'),
                 subtitle: const Text(
                   'فقط با رضایت مشتری پیامک تبلیغاتی ارسال می‌شود.',
                 ),

@@ -1,9 +1,4 @@
-/// ساختار دیتابیس محلی (SQLite). هر عنصر لیست یک دستور است.
-/// - مبالغ: عدد صحیح (تومان). مقدارها (qty): عدد صحیح «هزارم» (qty_milli) تا جمع‌ها دقیق باشند.
-/// - تاریخ‌ها: میلادی ISO (yyyy-MM-dd)؛ زمان‌های ثبت: ISO-8601 UTC.
-/// - حذف: منطقی (deleted_at)؛ سوابق مالی هرگز فیزیکی حذف نمی‌شوند.
-/// - تریگرها تضمین می‌کنند حتی در صورت باگ برنامه، پرداخت‌ها از مبلغ فاکتور بیشتر نشوند.
-const int kSchemaVersion = 1;
+const int kSchemaVersion = 2;
 
 const List<String> kSchemaV1 = [
   r'''
@@ -149,9 +144,6 @@ CREATE TABLE sms_log (
 )''',
   r'''
 CREATE INDEX ix_sms_created ON sms_log(created_at)''',
-
-  // ---- تریگرهای یکپارچگی ----
-  // جهت پرداخت باید با نوع فاکتور هم‌خوان باشد و طرف‌حساب پرداخت با طرف‌حساب فاکتور یکی باشد.
   r'''
 CREATE TRIGGER trg_payment_ins BEFORE INSERT ON payments
 WHEN NEW.invoice_id IS NOT NULL
@@ -167,7 +159,6 @@ BEGIN
       (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE invoice_id = NEW.invoice_id AND deleted_at IS NULL) + NEW.amount
         > (SELECT total FROM invoices WHERE id = NEW.invoice_id);
 END''',
-  // تخصیص/ویرایش پرداخت نیز همان قواعد را رعایت کند
   r'''
 CREATE TRIGGER trg_payment_upd BEFORE UPDATE OF invoice_id, amount, party_id, direction, deleted_at ON payments
 WHEN NEW.invoice_id IS NOT NULL AND NEW.deleted_at IS NULL
@@ -182,14 +173,12 @@ BEGIN
     WHERE (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE invoice_id = NEW.invoice_id AND deleted_at IS NULL AND id <> NEW.id) + NEW.amount
         > (SELECT total FROM invoices WHERE id = NEW.invoice_id);
 END''',
-  // مبلغ فاکتور نباید کمتر از مجموع پرداخت‌های آن شود
   r'''
 CREATE TRIGGER trg_invoice_total_upd BEFORE UPDATE OF total ON invoices
 BEGIN
   SELECT RAISE(ABORT, 'total_below_paid')
     WHERE NEW.total < (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE invoice_id = NEW.id AND deleted_at IS NULL);
 END''',
-  // فاکتوری که پرداخت فعال دارد حذف منطقی نشود
   r'''
 CREATE TRIGGER trg_invoice_delete BEFORE UPDATE OF deleted_at ON invoices
 WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
@@ -199,8 +188,35 @@ BEGIN
 END''',
 ];
 
-/// ایندکس ۰ = مهاجرت به نسخه ۱ ... (برای نسخه‌های بعدی اینجا اضافه شود و kSchemaVersion بالا برود)
-const List<List<String>> kMigrations = [kSchemaV1];
+/// نسخه ۲: جزئیات ارسال پیامک (شناسه ارسال، خط، پترن، وضعیت تحویل، هزینه) و تخفیف‌های زمان‌دار.
+const List<String> kSchemaV2 = [
+  'ALTER TABLE sms_log ADD COLUMN outbox_id TEXT',
+  'ALTER TABLE sms_log ADD COLUMN line TEXT',
+  'ALTER TABLE sms_log ADD COLUMN pattern_code TEXT',
+  'ALTER TABLE sms_log ADD COLUMN send_time TEXT',
+  'ALTER TABLE sms_log ADD COLUMN delivery TEXT',
+  'ALTER TABLE sms_log ADD COLUMN parts INTEGER',
+  'ALTER TABLE sms_log ADD COLUMN cost REAL',
+  'ALTER TABLE sms_log ADD COLUMN checked_at TEXT',
+  'CREATE INDEX ix_sms_outbox ON sms_log(outbox_id)',
+  r'''
+CREATE TABLE item_discounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id INTEGER NOT NULL REFERENCES items(id),
+  mode TEXT NOT NULL CHECK (mode IN ('percent','amount')),
+  value INTEGER NOT NULL CHECK (value > 0),
+  starts_on TEXT NOT NULL,
+  ends_on TEXT NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL,
+  cancelled_at TEXT,
+  CHECK (mode = 'amount' OR value <= 10000),
+  CHECK (ends_on >= starts_on)
+)''',
+  'CREATE INDEX ix_disc_item ON item_discounts(item_id)',
+];
+
+const List<List<String>> kMigrations = [kSchemaV1, kSchemaV2];
 
 const Map<String, String> kDefaultSettings = {
   'business_name': '',

@@ -9,10 +9,12 @@ import '../../core/widgets/inputs.dart';
 import '../../core/widgets/jalali_picker.dart';
 import '../../core/widgets/search_picker.dart';
 import '../../data/models.dart';
+import '../../data/repos/repo_extras.dart';
 import '../../domain/invoice_calc.dart';
+import '../../domain/pricing.dart';
 import '../customers/party_form.dart';
+import '../items/item_dialogs.dart';
 
-/// باز کردن ویرایشگر فاکتور (جدید یا ویرایش). true = ذخیره شد.
 Future<bool> openInvoiceEditor(
   BuildContext context, {
   required String kind,
@@ -28,12 +30,16 @@ Future<bool> openInvoiceEditor(
 
 class _Line {
   int? itemId;
-  String itemKind; // product | service | free
+  String itemKind;
   double? stock;
+
+  /// تخفیف زمان‌دار فعال کالا (فقط فاکتور فروش)؛ تا وقتی کاربر تخفیف را دستی تغییر ندهد، خودکار محاسبه می‌شود.
+  ItemDiscount? disc;
   final TextEditingController title;
   final TextEditingController qty;
   final TextEditingController price;
   final TextEditingController discount;
+
   _Line({
     this.itemId,
     required this.itemKind,
@@ -41,10 +47,10 @@ class _Line {
     String qty = '1',
     String price = '',
     String discount = '',
-  }) : title = TextEditingController(text: title),
-       qty = TextEditingController(text: qty),
-       price = TextEditingController(text: price),
-       discount = TextEditingController(text: discount);
+  })  : title = TextEditingController(text: title),
+        qty = TextEditingController(text: qty),
+        price = TextEditingController(text: price),
+        discount = TextEditingController(text: discount);
 
   void dispose() {
     title.dispose();
@@ -56,9 +62,17 @@ class _Line {
   double get qtyValue => parseQty(qty.text) ?? 0;
   int get priceValue => parseMoney(price.text) ?? 0;
   int get discountValue => parseMoney(discount.text) ?? 0;
+
   int get total {
     final t = lineTotal(qtyValue, priceValue, discountValue);
     return t < 0 ? 0 : t;
+  }
+
+  void applyAutoDiscount() {
+    final d = disc;
+    if (d == null) return;
+    final v = d.discountFor(qtyValue, priceValue);
+    discount.text = v == 0 ? '' : groupThousands(v);
   }
 }
 
@@ -162,9 +176,34 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
     if (picked != null) setState(() => _party = picked);
   }
 
+  /// ساخت فوری کالا یا خدمت جدید از داخل انتخاب‌گر.
+  Future<Item?> _createItem() async {
+    final kind = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('نوع مورد جدید'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'product'),
+            child: const Text('کالا'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'service'),
+            child: const Text('خدمت'),
+          ),
+        ],
+      ),
+    );
+    if (kind == null || !mounted) return null;
+    final id = await showItemFormResult(context, kind: kind);
+    if (id == null || !mounted) return null;
+    return context.svc.items.get(id);
+  }
+
   Future<void> _pickItem(_Line line) async {
     final s = context.svc;
     final items = s.items.list(includeInactive: false);
+    final discounts = _isSale ? s.items.activeDiscounts() : <int, ItemDiscount>{};
     final picked = await showSearchPicker<Item>(
       context,
       title: 'انتخاب کالا یا خدمت',
@@ -172,15 +211,30 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
       label: (i) => i.name,
       subtitle: (i) =>
           '${i.code} • ${i.isProduct ? 'کالا' : 'خدمت'} • ${fmtToman(_isSale ? i.salePrice : i.purchasePrice)}',
-      trailing: (i) => i.isProduct && i.trackStock
-          ? Text(
-              'موجودی ${fmtQty(i.stock)}',
-              style: TextStyle(
-                fontSize: 12,
-                color: i.lowStock ? AppColors.negative(context) : null,
+      trailing: (i) {
+        final d = discounts[i.id];
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (i.isProduct && i.trackStock)
+              Text(
+                'موجودی ${fmtQty(i.stock)}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: i.lowStock ? AppColors.negative(context) : null,
+                ),
               ),
-            )
-          : const SizedBox.shrink(),
+            if (d != null)
+              Text(
+                'تخفیف ${d.label}',
+                style: TextStyle(fontSize: 11.5, color: AppColors.warning(context)),
+              ),
+          ],
+        );
+      },
+      createLabel: 'کالا / خدمت جدید',
+      onCreate: _createItem,
     );
     if (picked == null) return;
     setState(() {
@@ -194,14 +248,33 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
       if (parseQty(line.qty.text) == null || line.qtyValue <= 0) {
         line.qty.text = '1';
       }
+      line.disc = discounts[picked.id];
+      line.discount.text = '';
+      line.applyAutoDiscount();
     });
+  }
+
+  /// کنترل موجودی همان کالا (افزایش/کاهش) بدون خروج از فاکتور.
+  Future<void> _adjustStock(_Line l) async {
+    final id = l.itemId;
+    if (id == null) return;
+    final svc = context.svc;
+    final item = svc.items.get(id);
+    if (item == null) return;
+    if (await showStockAdjust(context, item) && mounted) {
+      final fresh = svc.items.get(id);
+      setState(() {
+        l.stock = fresh != null && fresh.isProduct && fresh.trackStock
+            ? fresh.stock
+            : null;
+      });
+    }
   }
 
   void _addItemLine() {
     final l = _Line(itemKind: 'free');
     setState(() => _lines.add(l));
     _pickItem(l).then((_) {
-      // اگر کاربر انصراف داد، ردیف خالیِ بی‌استفاده حذف شود
       if (mounted &&
           l.itemId == null &&
           l.title.text.isEmpty &&
@@ -329,78 +402,76 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
   }
 
   Widget _header(BuildContext context) => Wrap(
-    spacing: 14,
-    runSpacing: 14,
-    crossAxisAlignment: WrapCrossAlignment.start,
-    children: [
-      SizedBox(
-        width: 200,
-        child: JalaliDateField(
-          label: 'تاریخ',
-          value: _date,
-          onChanged: (d) => setState(() => _date = d ?? _date),
-        ),
-      ),
-      SizedBox(
-        width: 300,
-        child: _party != null
-            ? InkWell(
-                onTap: _pickParty,
-                child: InputDecorator(
-                  decoration: deco(
-                    _isSale ? 'مشتری' : 'تأمین‌کننده',
-                    suffix: IconButton(
-                      icon: const Icon(Icons.close, size: 18),
-                      tooltip: 'حذف انتخاب',
-                      onPressed: _paid > 0
-                          ? null
-                          : () => setState(() => _party = null),
-                    ),
-                  ),
-                  child: Text(_party!.name),
-                ),
-              )
-            : Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _partyName,
-                      maxLength: 100,
+        spacing: 14,
+        runSpacing: 14,
+        crossAxisAlignment: WrapCrossAlignment.start,
+        children: [
+          SizedBox(
+            width: 200,
+            child: JalaliDateField(
+              label: 'تاریخ',
+              value: _date,
+              onChanged: (d) => setState(() => _date = d ?? _date),
+            ),
+          ),
+          SizedBox(
+            width: 300,
+            child: _party != null
+                ? InkWell(
+                    onTap: _pickParty,
+                    child: InputDecorator(
                       decoration: deco(
-                        _isSale
-                            ? 'مشتری متفرقه (اختیاری)'
-                            : 'طرف‌حساب (اختیاری)',
+                        _isSale ? 'مشتری' : 'تأمین‌کننده',
+                        suffix: IconButton(
+                          icon: const Icon(Icons.close, size: 18),
+                          tooltip: 'حذف انتخاب',
+                          onPressed: _paid > 0
+                              ? null
+                              : () => setState(() => _party = null),
+                        ),
                       ),
+                      child: Text(_party!.name),
                     ),
+                  )
+                : Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _partyName,
+                          maxLength: 100,
+                          inputFormatters: const [CleanTextFormatter()],
+                          decoration: deco(
+                            _isSale ? 'مشتری متفرقه (اختیاری)' : 'طرف‌حساب (اختیاری)',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Tooltip(
+                        message: 'انتخاب از فهرست',
+                        child: IconButton.filledTonal(
+                          onPressed: _pickParty,
+                          icon: const Icon(Icons.person_search),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  Tooltip(
-                    message: 'انتخاب از فهرست',
-                    child: IconButton.filledTonal(
-                      onPressed: _pickParty,
-                      icon: const Icon(Icons.person_search),
-                    ),
-                  ),
-                ],
-              ),
-      ),
-      SizedBox(
-        width: 360,
-        child: TextFormField(
-          controller: _desc,
-          maxLength: 500,
-          decoration: deco('توضیحات'),
-        ),
-      ),
-    ],
-  );
+          ),
+          SizedBox(
+            width: 360,
+            child: TextFormField(
+              controller: _desc,
+              maxLength: 500,
+              inputFormatters: const [CleanTextFormatter()],
+              decoration: deco('توضیحات'),
+            ),
+          ),
+        ],
+      );
 
   Widget _linesCard(BuildContext context) {
     final muted = AppColors.muted(context);
     Widget h(String t, double? w) => w == null
-        ? Expanded(
-            child: Text(t, style: TextStyle(fontSize: 12, color: muted)),
-          )
+        ? Expanded(child: Text(t, style: TextStyle(fontSize: 12, color: muted)))
         : SizedBox(
             width: w,
             child: Text(t, style: TextStyle(fontSize: 12, color: muted)),
@@ -412,7 +483,7 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
           children: [
             h('کالا / خدمت / شرح', null),
             const SizedBox(width: 8),
-            h('تعداد', 90),
+            h('تعداد', 110),
             const SizedBox(width: 8),
             h('قیمت واحد', 140),
             const SizedBox(width: 8),
@@ -438,12 +509,9 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
               label: const Text('افزودن کالا / خدمت'),
             ),
             TextButton.icon(
-              onPressed: () =>
-                  setState(() => _lines.add(_Line(itemKind: 'free'))),
+              onPressed: () => setState(() => _lines.add(_Line(itemKind: 'free'))),
               icon: const Icon(Icons.edit_note),
-              label: Text(
-                _isSale ? 'ردیف آزاد (خدمت متفرقه)' : 'ردیف آزاد (هزینه)',
-              ),
+              label: Text(_isSale ? 'ردیف آزاد (خدمت متفرقه)' : 'ردیف آزاد (هزینه)'),
             ),
           ],
         ),
@@ -458,14 +526,19 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: isFree
-              ? TextFormField(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (isFree)
+                TextFormField(
                   controller: l.title,
+                  inputFormatters: const [CleanTextFormatter()],
                   decoration: deco(_isSale ? 'شرح خدمت' : 'شرح هزینه'),
                   onChanged: (_) => setState(() {}),
                   validator: (v) => requiredValidator(v, 'شرح را وارد کنید.'),
                 )
-              : InkWell(
+              else
+                InkWell(
                   onTap: () => _pickItem(l),
                   child: InputDecorator(
                     decoration: deco(
@@ -479,29 +552,57 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
                     ),
                   ),
                 ),
+              if (l.disc != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    'تخفیف ویژه ${l.disc!.label} تا ${fmtJalali(l.disc!.endsOn)} اعمال شد',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.warning(context)),
+                  ),
+                ),
+            ],
+          ),
         ),
         const SizedBox(width: 8),
         SizedBox(
-          width: 90,
+          width: 110,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               QtyField(
                 controller: l.qty,
                 label: 'تعداد',
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) => setState(l.applyAutoDiscount),
               ),
               if (l.stock != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    'موجودی ${fmtQty(l.stock!)}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: over
-                          ? AppColors.negative(context)
-                          : AppColors.muted(context),
-                    ),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          'موجودی ${fmtQty(l.stock!)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: over
+                                ? AppColors.negative(context)
+                                : AppColors.muted(context),
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: 'افزایش/کاهش موجودی',
+                        child: InkWell(
+                          onTap: () => _adjustStock(l),
+                          child: const Padding(
+                            padding: EdgeInsets.all(3),
+                            child: Icon(Icons.tune, size: 15),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
             ],
@@ -514,7 +615,7 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
             controller: l.price,
             label: 'قیمت واحد',
             suffixText: '',
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(l.applyAutoDiscount),
           ),
         ),
         const SizedBox(width: 8),
@@ -525,7 +626,7 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
             label: 'تخفیف',
             required: false,
             suffixText: '',
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() => l.disc = null),
           ),
         ),
         const SizedBox(width: 8),
@@ -562,15 +663,13 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              'جمع کل فاکتور',
-              style: TextStyle(color: AppColors.muted(context)),
-            ),
+            Text('جمع کل فاکتور', style: TextStyle(color: AppColors.muted(context))),
             Text(
               fmtToman(total),
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+              style: Theme.of(context)
+                  .textTheme
+                  .headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.w800),
             ),
           ],
         ),
@@ -579,10 +678,7 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                'پرداخت‌شده',
-                style: TextStyle(color: AppColors.muted(context)),
-              ),
+              Text('پرداخت‌شده', style: TextStyle(color: AppColors.muted(context))),
               Text(
                 fmtToman(_paid),
                 style: TextStyle(
@@ -596,10 +692,7 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                'باقی‌مانده',
-                style: TextStyle(color: AppColors.muted(context)),
-              ),
+              Text('باقی‌مانده', style: TextStyle(color: AppColors.muted(context))),
               Text(
                 fmtToman(total - _paid),
                 style: TextStyle(
@@ -647,34 +740,33 @@ class _InvoiceEditorPageState extends State<InvoiceEditorPage> {
   }
 
   Widget _bottomBar(BuildContext context) => Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: AppColors.card(context),
-      border: Border(top: BorderSide(color: AppColors.line(context))),
-    ),
-    child: Row(
-      children: [
-        FilledButton.icon(
-          onPressed: _save,
-          icon: const Icon(Icons.check),
-          label: const Text('ذخیره فاکتور'),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.card(context),
+          border: Border(top: BorderSide(color: AppColors.line(context))),
         ),
-        const SizedBox(width: 10),
-        OutlinedButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('انصراف'),
+        child: Row(
+          children: [
+            FilledButton.icon(
+              onPressed: _save,
+              icon: const Icon(Icons.check),
+              label: const Text('ذخیره فاکتور'),
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('انصراف'),
+            ),
+            const Spacer(),
+            Text(
+              'ردیف‌ها: ${faDigits(_lines.length)}',
+              style: TextStyle(color: AppColors.muted(context)),
+            ),
+          ],
         ),
-        const Spacer(),
-        Text(
-          'ردیف‌ها: ${faDigits(_lines.length)}',
-          style: TextStyle(color: AppColors.muted(context)),
-        ),
-      ],
-    ),
-  );
+      );
 }
 
-/// مقدار برای نمایش در فیلد ورودی: ۲٫۵ ← 2.5 (لاتین، چون ورودی با ارقام لاتین پارس می‌شود)
 String fmtQtyInput(double q) {
   var s = q.toStringAsFixed(3);
   if (s.contains('.')) {

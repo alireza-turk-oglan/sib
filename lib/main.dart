@@ -1,6 +1,8 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
+
 import 'app/app.dart';
 import 'app/app_controller.dart';
 import 'app_version.dart';
@@ -27,8 +29,6 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppPaths.init();
   Log.prune();
-  Log.info('app start v$kAppVersion');
-
   FlutterError.onError = (d) {
     Log.error('flutter error', d.exception, d.stack);
     FlutterError.presentError(d);
@@ -37,15 +37,18 @@ Future<void> main() async {
     Log.error('uncaught error', e, st);
     return true;
   };
-
   await windowManager.ensureInitialized();
-  const options = WindowOptions(size: Size(1320, 820), minimumSize: Size(1000, 660), center: true, title: kAppName);
+  const options = WindowOptions(
+    size: Size(1320, 820),
+    minimumSize: Size(1000, 660),
+    center: true,
+    title: kAppName,
+  );
   await windowManager.waitUntilReadyToShow(options, () async {
     await windowManager.show();
     await windowManager.focus();
   });
   await windowManager.setPreventClose(true);
-
   final controller = AppController(PrefsStore.load(AppPaths.prefsPath));
   windowManager.addListener(_CloseHandler(controller));
   runApp(AccountingApp(controller: controller));
