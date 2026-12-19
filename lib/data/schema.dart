@@ -1,19 +1,14 @@
-const int kSchemaVersion = 2;
-
-const List<String> kSchemaV1 = [
-  r'''
+const int kSchemaVersion = 2;const List<String> kSchemaV1 =[r'''
 CREATE TABLE settings (
   key TEXT PRIMARY KEY,
   value TEXT
-)''',
-  r'''
+)''',r'''
 CREATE TABLE categories (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('product','service')),
   UNIQUE (name, kind)
-)''',
-  r'''
+)''',r'''
 CREATE TABLE parties (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   code TEXT NOT NULL UNIQUE,
@@ -25,13 +20,10 @@ CREATE TABLE parties (
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
   created_at TEXT NOT NULL,
   deleted_at TEXT
-)''',
-  r'''
+)''',r'''
 CREATE UNIQUE INDEX ux_parties_mobile ON parties(kind, mobile)
-  WHERE mobile IS NOT NULL AND deleted_at IS NULL''',
-  r'''
-CREATE INDEX ix_parties_name ON parties(name)''',
-  r'''
+  WHERE mobile IS NOT NULL AND deleted_at IS NULL''',r'''
+CREATE INDEX ix_parties_name ON parties(name)''',r'''
 CREATE TABLE items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   code TEXT NOT NULL UNIQUE,
@@ -46,10 +38,8 @@ CREATE TABLE items (
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
   created_at TEXT NOT NULL,
   deleted_at TEXT
-)''',
-  r'''
-CREATE INDEX ix_items_name ON items(name)''',
-  r'''
+)''',r'''
+CREATE INDEX ix_items_name ON items(name)''',r'''
 CREATE TABLE price_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   item_id INTEGER NOT NULL REFERENCES items(id),
@@ -57,8 +47,7 @@ CREATE TABLE price_history (
   purchase_price INTEGER NOT NULL,
   source TEXT NOT NULL DEFAULT 'manual',
   changed_at TEXT NOT NULL
-)''',
-  r'''
+)''',r'''
 CREATE TABLE invoices (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL CHECK (kind IN ('sale','purchase')),
@@ -72,12 +61,9 @@ CREATE TABLE invoices (
   updated_at TEXT NOT NULL,
   deleted_at TEXT,
   UNIQUE (kind, number)
-)''',
-  r'''
-CREATE INDEX ix_invoices_date ON invoices(kind, date)''',
-  r'''
-CREATE INDEX ix_invoices_party ON invoices(party_id)''',
-  r'''
+)''',r'''
+CREATE INDEX ix_invoices_date ON invoices(kind, date)''',r'''
+CREATE INDEX ix_invoices_party ON invoices(party_id)''',r'''
 CREATE TABLE invoice_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   invoice_id INTEGER NOT NULL REFERENCES invoices(id),
@@ -90,12 +76,9 @@ CREATE TABLE invoice_items (
   line_total INTEGER NOT NULL CHECK (line_total >= 0),
   cost_unit INTEGER NOT NULL DEFAULT 0 CHECK (cost_unit >= 0),
   sort INTEGER NOT NULL DEFAULT 0
-)''',
-  r'''
-CREATE INDEX ix_invitems_invoice ON invoice_items(invoice_id)''',
-  r'''
-CREATE INDEX ix_invitems_item ON invoice_items(item_id)''',
-  r'''
+)''',r'''
+CREATE INDEX ix_invitems_invoice ON invoice_items(invoice_id)''',r'''
+CREATE INDEX ix_invitems_item ON invoice_items(item_id)''',r'''
 CREATE TABLE stock_movements (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   item_id INTEGER NOT NULL REFERENCES items(id),
@@ -105,12 +88,9 @@ CREATE TABLE stock_movements (
   date TEXT NOT NULL,
   note TEXT,
   created_at TEXT NOT NULL
-)''',
-  r'''
-CREATE INDEX ix_stock_item ON stock_movements(item_id)''',
-  r'''
-CREATE INDEX ix_stock_invoice ON stock_movements(ref_invoice_id)''',
-  r'''
+)''',r'''
+CREATE INDEX ix_stock_item ON stock_movements(item_id)''',r'''
+CREATE INDEX ix_stock_invoice ON stock_movements(ref_invoice_id)''',r'''
 CREATE TABLE payments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   party_id INTEGER REFERENCES parties(id),
@@ -123,14 +103,10 @@ CREATE TABLE payments (
   created_at TEXT NOT NULL,
   deleted_at TEXT,
   CHECK (party_id IS NOT NULL OR invoice_id IS NOT NULL)
-)''',
-  r'''
-CREATE INDEX ix_payments_date ON payments(date)''',
-  r'''
-CREATE INDEX ix_payments_invoice ON payments(invoice_id)''',
-  r'''
-CREATE INDEX ix_payments_party ON payments(party_id)''',
-  r'''
+)''',r'''
+CREATE INDEX ix_payments_date ON payments(date)''',r'''
+CREATE INDEX ix_payments_invoice ON payments(invoice_id)''',r'''
+CREATE INDEX ix_payments_party ON payments(party_id)''',r'''
 CREATE TABLE sms_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   party_id INTEGER REFERENCES parties(id),
@@ -141,10 +117,8 @@ CREATE TABLE sms_log (
   error TEXT,
   batch_id TEXT NOT NULL,
   created_at TEXT NOT NULL
-)''',
-  r'''
-CREATE INDEX ix_sms_created ON sms_log(created_at)''',
-  r'''
+)''',r'''
+CREATE INDEX ix_sms_created ON sms_log(created_at)''',r'''
 CREATE TRIGGER trg_payment_ins BEFORE INSERT ON payments
 WHEN NEW.invoice_id IS NOT NULL
 BEGIN
@@ -158,8 +132,7 @@ BEGIN
     WHERE NEW.deleted_at IS NULL AND
       (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE invoice_id = NEW.invoice_id AND deleted_at IS NULL) + NEW.amount
         > (SELECT total FROM invoices WHERE id = NEW.invoice_id);
-END''',
-  r'''
+END''',r'''
 CREATE TRIGGER trg_payment_upd BEFORE UPDATE OF invoice_id, amount, party_id, direction, deleted_at ON payments
 WHEN NEW.invoice_id IS NOT NULL AND NEW.deleted_at IS NULL
 BEGIN
@@ -172,34 +145,18 @@ BEGIN
   SELECT RAISE(ABORT, 'overpay')
     WHERE (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE invoice_id = NEW.invoice_id AND deleted_at IS NULL AND id <> NEW.id) + NEW.amount
         > (SELECT total FROM invoices WHERE id = NEW.invoice_id);
-END''',
-  r'''
+END''',r'''
 CREATE TRIGGER trg_invoice_total_upd BEFORE UPDATE OF total ON invoices
 BEGIN
   SELECT RAISE(ABORT, 'total_below_paid')
     WHERE NEW.total < (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE invoice_id = NEW.id AND deleted_at IS NULL);
-END''',
-  r'''
+END''',r'''
 CREATE TRIGGER trg_invoice_delete BEFORE UPDATE OF deleted_at ON invoices
 WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
 BEGIN
   SELECT RAISE(ABORT, 'has_payments')
     WHERE EXISTS (SELECT 1 FROM payments WHERE invoice_id = NEW.id AND deleted_at IS NULL);
-END''',
-];
-
-/// نسخه ۲: جزئیات ارسال پیامک (شناسه ارسال، خط، پترن، وضعیت تحویل، هزینه) و تخفیف‌های زمان‌دار.
-const List<String> kSchemaV2 = [
-  'ALTER TABLE sms_log ADD COLUMN outbox_id TEXT',
-  'ALTER TABLE sms_log ADD COLUMN line TEXT',
-  'ALTER TABLE sms_log ADD COLUMN pattern_code TEXT',
-  'ALTER TABLE sms_log ADD COLUMN send_time TEXT',
-  'ALTER TABLE sms_log ADD COLUMN delivery TEXT',
-  'ALTER TABLE sms_log ADD COLUMN parts INTEGER',
-  'ALTER TABLE sms_log ADD COLUMN cost REAL',
-  'ALTER TABLE sms_log ADD COLUMN checked_at TEXT',
-  'CREATE INDEX ix_sms_outbox ON sms_log(outbox_id)',
-  r'''
+END''',];const List<String> kSchemaV2 =['ALTER TABLE sms_log ADD COLUMN outbox_id TEXT','ALTER TABLE sms_log ADD COLUMN line TEXT','ALTER TABLE sms_log ADD COLUMN pattern_code TEXT','ALTER TABLE sms_log ADD COLUMN send_time TEXT','ALTER TABLE sms_log ADD COLUMN delivery TEXT','ALTER TABLE sms_log ADD COLUMN parts INTEGER','ALTER TABLE sms_log ADD COLUMN cost REAL','ALTER TABLE sms_log ADD COLUMN checked_at TEXT','CREATE INDEX ix_sms_outbox ON sms_log(outbox_id)',r'''
 CREATE TABLE item_discounts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   item_id INTEGER NOT NULL REFERENCES items(id),
@@ -212,18 +169,4 @@ CREATE TABLE item_discounts (
   cancelled_at TEXT,
   CHECK (mode = 'amount' OR value <= 10000),
   CHECK (ends_on >= starts_on)
-)''',
-  'CREATE INDEX ix_disc_item ON item_discounts(item_id)',
-];
-
-const List<List<String>> kMigrations = [kSchemaV1, kSchemaV2];
-
-const Map<String, String> kDefaultSettings = {
-  'business_name': '',
-  'business_phone': '',
-  'business_address': '',
-  'invoice_footer': '',
-  'allow_negative_stock': '0',
-  'update_cost_on_purchase': '1',
-  'last_backup_at': '',
-};
+)''','CREATE INDEX ix_disc_item ON item_discounts(item_id)',];const List<List<String>> kMigrations =[kSchemaV1,kSchemaV2];const Map<String,String> kDefaultSettings ={'business_name': '','business_phone': '','business_address': '','invoice_footer': '','allow_negative_stock': '0','update_cost_on_purchase': '1','last_backup_at': '',};
